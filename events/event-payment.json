@@ -1,0 +1,8 @@
+{
+  "subscriptionId": "sub_001",
+  "tenantId": "tenant_acme",
+  "amount": 9900,
+  "currency": "USD",
+  "paymentMethod": "pm_visa_4242",
+  "retryCount": 0
+}

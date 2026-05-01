@@ -1,0 +1,155 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Thrubit SaaS Subscription Lifecycle Workflow Sample
+
+Resources:
+  ValidateSubscriptionFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/
+      Handler: validate-subscription.handler
+      Runtime: nodejs18.x
+      Timeout: 10
+
+  CreateAccountFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/
+      Handler: create-account.handler
+      Runtime: nodejs18.x
+      Timeout: 10
+
+  SetupBillingFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/
+      Handler: setup-billing.handler
+      Runtime: nodejs18.x
+      Timeout: 10
+
+  ProvisionResourcesFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/
+      Handler: provision-resources.handler
+      Runtime: nodejs18.x
+      Timeout: 15
+
+  ActivateSubscriptionFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/
+      Handler: activate-subscription.handler
+      Runtime: nodejs18.x
+      Timeout: 10
+
+  CancelSubscriptionFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/
+      Handler: cancel-subscription.handler
+      Runtime: nodejs18.x
+      Timeout: 10
+
+  ProcessPaymentFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/
+      Handler: process-payment.handler
+      Runtime: nodejs18.x
+      Timeout: 10
+
+  SubscriptionEventsQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: subscription-events
+      MessageRetentionPeriod: 86400
+
+  SubscriptionLifecycleEventsQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: subscription-lifecycle-events
+      MessageRetentionPeriod: 86400
+
+  BillingCommandsQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: billing-commands
+      MessageRetentionPeriod: 86400
+
+  BillingConfirmationsQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: billing-confirmations
+      MessageRetentionPeriod: 86400
+
+  PaymentRetryDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: payment-retry-dlq
+      MessageRetentionPeriod: 345600
+
+  SubscriptionOnboarding:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Name: SubscriptionOnboarding
+      Description: Orchestrates full tenant onboarding — validation, account creation, billing setup, resource provisioning, activation, and SQS welcome notification.
+      DefinitionUri: statemachines/subscription-onboarding.asl.json
+      Policies:
+        - LambdaInvokePolicy:
+            FunctionName: !Ref ValidateSubscriptionFunction
+        - LambdaInvokePolicy:
+            FunctionName: !Ref CreateAccountFunction
+        - LambdaInvokePolicy:
+            FunctionName: !Ref SetupBillingFunction
+        - LambdaInvokePolicy:
+            FunctionName: !Ref ProvisionResourcesFunction
+        - LambdaInvokePolicy:
+            FunctionName: !Ref ActivateSubscriptionFunction
+        - SQSSendMessagePolicy:
+            QueueName: !GetAtt SubscriptionEventsQueue.QueueName
+
+  SubscriptionCancellation:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Name: SubscriptionCancellation
+      Description: Handles subscription cancellation by queuing lifecycle and billing-stop events to SQS, with an optional waitForTaskToken async billing confirmation before final billing processing.
+      DefinitionUri: statemachines/subscription-cancellation.asl.json
+      Policies:
+        - LambdaInvokePolicy:
+            FunctionName: !Ref CancelSubscriptionFunction
+        - LambdaInvokePolicy:
+            FunctionName: !Ref ProcessPaymentFunction
+        - SQSSendMessagePolicy:
+            QueueName: !GetAtt SubscriptionLifecycleEventsQueue.QueueName
+        - SQSSendMessagePolicy:
+            QueueName: !GetAtt BillingCommandsQueue.QueueName
+
+  ExpressTrialActivation:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Name: ExpressTrialActivation
+      Description: Low-latency express path for trial account activation. Validates eligibility, activates a 14-day trial, and sends a welcome event to SQS.
+      DefinitionUri: statemachines/express-trial-activation.asl.json
+      Type: EXPRESS
+      Policies:
+        - LambdaInvokePolicy:
+            FunctionName: !Ref ValidateSubscriptionFunction
+        - LambdaInvokePolicy:
+            FunctionName: !Ref ActivateSubscriptionFunction
+        - SQSSendMessagePolicy:
+            QueueName: !GetAtt SubscriptionEventsQueue.QueueName
+
+  PaymentRetryWorkflow:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Name: PaymentRetryWorkflow
+      Description: Processes subscription payments and queues failed payments to an SQS dead-letter queue for async retry. Sends a confirmation event to SQS on success.
+      DefinitionUri: statemachines/payment-retry-workflow.asl.json
+      Policies:
+        - LambdaInvokePolicy:
+            FunctionName: !Ref ProcessPaymentFunction
+        - SQSSendMessagePolicy:
+            QueueName: !GetAtt BillingConfirmationsQueue.QueueName
+        - SQSSendMessagePolicy:
+            QueueName: !GetAtt PaymentRetryDLQ.QueueName

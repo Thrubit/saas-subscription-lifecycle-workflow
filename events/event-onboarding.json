@@ -1,0 +1,8 @@
+{
+  "subscriptionId": "sub_001",
+  "tenantId": "tenant_acme",
+  "email": "admin@acme.example.com",
+  "companyName": "Acme Corp",
+  "plan": "pro",
+  "paymentMethod": "pm_visa_4242"
+}

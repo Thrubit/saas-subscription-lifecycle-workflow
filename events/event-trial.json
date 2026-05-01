@@ -1,0 +1,7 @@
+{
+  "subscriptionId": "sub_trial_002",
+  "tenantId": "tenant_startup",
+  "email": "founder@startup.example.com",
+  "companyName": "Startup Inc",
+  "plan": "trial"
+}
